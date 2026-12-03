@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.3 - 2026-12-03
+- feat: auto-align lyrics for music videos, right-click sync, saved offsets
+
 ## 0.1.2 - 2026-12-03
 - fix: release script skips existing tags
 - feat: Chrome Web Store assets and automated publishing
