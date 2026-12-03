@@ -15,7 +15,7 @@
 
   const S = {
     vid: null, token: 0, open: false, auto: true, pulse: false,
-    lines: [], synced: true, plain: [], idx: -2, offset: 0, offsetKind: "none", lyricDur: 0,
+    lines: [], synced: true, plain: [], idx: -2, offset: 0, offsetKind: "none", lyricDur: 0, match: null, english: false, rec: null, stream: null,
     meta: { title: "", artist: "" }, found: false, color: "29,185,84",
     ac: null, an: null, buf: null, bass: 0, lastP: new WeakMap()
   };
@@ -47,8 +47,9 @@
   .bar i{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:#fff;width:0}
   .sync{font-size:12px;line-height:1.45;opacity:.72;text-align:center;width:min(100%,320px)}
   .sync button{border:0;background:none;color:#fff;text-decoration:underline;cursor:pointer;font-size:12px;padding:0 0 0 4px}
-  .sync .sn{border:1px solid rgba(255,255,255,.4);border-radius:999px;padding:5px 12px;margin-top:8px;display:inline-block;background:rgba(255,255,255,.12);text-decoration:none;font-weight:600}
-  .sync .sn:hover{background:rgba(255,255,255,.28)}
+  .sync .sp{border:1px solid rgba(255,255,255,.4);border-radius:999px;padding:5px 12px;margin:2px 0;display:inline-block;background:rgba(255,255,255,.12);text-decoration:none;font-weight:600}
+  .sync .sp:hover{background:rgba(255,255,255,.28)}
+  .sync small{opacity:.8}
   .tools{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;width:min(100%,320px)}
   .tools button{border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.08);color:#fff;border-radius:999px;font-size:12px;padding:5px 11px;cursor:pointer}
   .tools button.on{background:#fff;color:#000}
@@ -154,22 +155,35 @@
       try { chrome.storage.local.get({ [key]: null }, (o) => res(o[key])); } catch (_) { res(null); }
     });
   }
+  const esc = (s) => s.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+
+  function speechLine() {
+    if (!S.english) return "";
+    const a = SPEECH.avail;
+    if (S.offsetKind === "smart") return `Smart sync: ${S.rec ? "listening" : "locked"}${SPEECH.heard ? ` (heard \u201C${esc(SPEECH.heard.slice(0, 40))}\u201D)` : ""}.`;
+    if (a === "available") return S.rec ? "Listening to sync the lyrics\u2026" : "Smart sync starts when the video plays.";
+    if (a === "downloadable") return '<button class="sp">Turn on smart sync</button> <small>(one-time on-device speech pack download)</small>';
+    if (a === "downloading") return "Downloading the on-device speech pack\u2026";
+    return "";
+  }
   function updateSyncInfo() {
     const vd = (video() && video().duration) || 0;
     const extra = vd - S.lyricDur;
-    const btn = ' <br><button class="sn" title="Press when the vocals begin (S)">Singing starts now</button>';
+    const manual = ' <button class="sn" title="Press when the vocals begin (S)">Sync manually</button>';
+    const sp = speechLine();
     let html;
     if (S.offsetKind === "needs") {
       const m = Math.floor(extra / 60), sec = Math.round(extra % 60);
-      html = `This video is ${m}:${String(sec).padStart(2, "0")} longer than the song (long intro or film?). Play to where the singing starts, then press:` + btn;
-    } else if (S.offsetKind === "saved") html = `Sync ${fmtOff(S.offset)} saved for this video. <button class="rs">Reset</button>` + btn;
-    else if (S.offsetKind === "auto") html = `Auto-aligned ${fmtOff(S.offset)} (video is ~${Math.round(extra)}s longer than the track). Not right?` + btn;
-    else html = "Out of sync? Press the button when the singing starts, or right-click the line being sung." + btn;
+      html = `This video is ${m}:${String(sec).padStart(2, "0")} longer than the song. ` + (sp || "Play to where the singing starts, then use Sync manually.") + manual;
+    } else if (S.offsetKind === "smart") html = sp + ' <button class="rs">Reset</button>' + manual;
+    else if (S.offsetKind === "saved") html = `Sync ${fmtOff(S.offset)} saved for this video. <button class="rs">Reset</button>` + manual;
+    else if (S.offsetKind === "auto") html = `Auto-aligned ${fmtOff(S.offset)} (estimate). ` + sp + manual;
+    else html = "Out of sync? " + (sp || "Right-click the line being sung.") + manual;
     syncEl.innerHTML = S.found ? html : "";
-    const rs = syncEl.querySelector(".rs");
-    if (rs) rs.addEventListener("click", resetSync);
-    const sn = syncEl.querySelector(".sn");
-    if (sn) sn.addEventListener("click", singingNow);
+    const q = (s) => syncEl.querySelector(s);
+    if (q(".rs")) q(".rs").addEventListener("click", resetSync);
+    if (q(".sn")) q(".sn").addEventListener("click", singingNow);
+    if (q(".sp")) q(".sp").addEventListener("click", installSpeech);
   }
   function singingNow() {
     const v = video();
@@ -177,11 +191,14 @@
     if (!v || !first) return;
     setOffset(first.t - v.currentTime); // the first lyric line is being sung right now
   }
+  function persist(o, src) {
+    try { chrome.storage.local.set({ [offKey()]: { o, src } }); } catch (_) {}
+  }
   function setOffset(o) {
     S.offset = Math.round(o * 10) / 10;
-    S.offsetKind = "saved";
+    S.offsetKind = "saved"; // set by the user: smart sync stays out of the way
     S.idx = -2;
-    try { chrome.storage.local.set({ [offKey()]: S.offset }); } catch (_) {}
+    persist(S.offset, "user");
     updateSyncInfo();
   }
   function resetSync() {
@@ -191,7 +208,103 @@
     S.offset = g.offset;
     S.offsetKind = g.kind;
     S.idx = -2;
+    SPEECH.votes = new Map(); SPEECH.dis = []; SPEECH.heard = "";
     updateSyncInfo();
+  }
+
+  /* ------------------------------------- smart sync: on-device speech recognition */
+  // Chrome's built-in recogniser listens to the video's audio on this computer only
+  // (processLocally), we match what it hears to the lyric lines and vote on the offset.
+  const SRC = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const SPEECH = { avail: null, lastStart: 0, fails: 0, votes: new Map(), dis: [], heard: "", lastAt: 0 };
+
+  async function checkSpeech() {
+    if (!SRC || typeof SRC.available !== "function" || !("processLocally" in SRC.prototype)) { SPEECH.avail = "unsupported"; return; }
+    try { SPEECH.avail = await SRC.available({ langs: ["en-US"], processLocally: true }); } catch (_) { SPEECH.avail = "unsupported"; }
+    updateSyncInfo();
+  }
+  function installSpeech() { // must run inside a click (user gesture)
+    SPEECH.avail = "downloading";
+    updateSyncInfo();
+    try { SRC.install({ langs: ["en-US"], processLocally: true }).then(checkSpeech, checkSpeech); } catch (_) { checkSpeech(); }
+    const iv = setInterval(async () => { await checkSpeech(); if (SPEECH.avail !== "downloading") clearInterval(iv); }, 3000);
+  }
+
+  const wantsSpeech = () => S.found && S.synced && S.open && S.english && ["auto", "needs", "smart"].includes(S.offsetKind);
+  function speechTick() {
+    const v = video();
+    const want = wantsSpeech() && v && !v.paused && !document.hidden && !adShowing() && SPEECH.avail === "available";
+    if (want && !S.rec && Date.now() - SPEECH.lastStart > 2000 && SPEECH.fails < 8) startRec();
+    if (!want && S.rec) stopRec();
+  }
+  function startRec() {
+    const v = video();
+    let track;
+    try { S.stream = S.stream || v.captureStream(); track = S.stream.getAudioTracks()[0]; } catch (_) {}
+    SPEECH.lastStart = Date.now();
+    if (!track) { SPEECH.fails++; return; }
+    const r = new SRC();
+    r.lang = "en-US"; r.processLocally = true; r.continuous = true; r.interimResults = true;
+    r.onresult = (e) => { for (let i = e.resultIndex; i < e.results.length; i++) onHeard(e.results[i][0].transcript, e.results[i].isFinal); };
+    r.onerror = (e) => { if (e.error !== "no-speech" && e.error !== "aborted") SPEECH.fails++; };
+    r.onend = () => { if (S.rec === r) { S.rec = null; updateSyncInfo(); } };
+    try { r.start(track); S.rec = r; updateSyncInfo(); } catch (_) { SPEECH.fails++; }
+  }
+  function stopRec() {
+    const r = S.rec;
+    S.rec = null;
+    try { r && r.stop(); } catch (_) {}
+    updateSyncInfo();
+  }
+
+  function onHeard(text, final) {
+    const v = video();
+    const clean = (text || "").trim();
+    if (!v || !clean || !S.match) return;
+    const tv = v.currentTime;
+    if (!final) {
+      if (L.tokens(clean).length < 3) return;
+      const now = Date.now();
+      if (now - SPEECH.lastAt < 600) return; // throttle interim results
+      SPEECH.lastAt = now;
+    }
+    const m = L.matchHeard(clean, S.lines, S.match, tv, final ? 1.2 : 0.6);
+    if (!m.cands.length) return;
+    const bucket = m.key + "@" + Math.floor(tv / 8);
+    if (S.offsetKind === "smart") trackHeard(m, bucket, clean, tv);
+    else lockHeard(m, bucket, clean, tv);
+  }
+  function lockHeard(m, bucket, heard, tv) {
+    SPEECH.votes.set(bucket, m.cands.map((c) => ({ offset: c.offset, weight: c.weight, key: m.key })));
+    if (SPEECH.votes.size > 40) SPEECH.votes.delete(SPEECH.votes.keys().next().value);
+    const cl = L.clusterVotes([...SPEECH.votes.values()].flat());
+    if (cl && (cl.weight >= 4 || (cl.phrases >= 2 && cl.weight >= 2.5))) smartLock(cl.offset, heard);
+  }
+  function smartLock(o, heard) {
+    S.offset = Math.round(o * 10) / 10;
+    S.offsetKind = "smart";
+    S.idx = -2;
+    SPEECH.heard = heard;
+    SPEECH.dis = [];
+    persist(S.offset, "smart");
+    updateSyncInfo();
+  }
+  // after a lock we keep listening, so edits in films and drift get corrected
+  function trackHeard(m, bucket, heard, tv) {
+    const near = m.cands.filter((c) => Math.abs(c.offset - S.offset) <= 2.5);
+    if (near.length) {
+      const c = near.reduce((a, b) => (Math.abs(a.offset - S.offset) <= Math.abs(b.offset - S.offset) ? a : b));
+      const d = c.offset - S.offset;
+      if (Math.abs(d) >= 0.6) { S.offset = Math.round((S.offset + d * 0.35) * 10) / 10; persist(S.offset, "smart"); }
+      SPEECH.dis = [];
+      return;
+    }
+    const strong = m.cands.filter((c) => c.weight >= 4);
+    if (!strong.length) return;
+    const c = strong[0];
+    SPEECH.dis = SPEECH.dis.filter((d) => tv - d.tv < 60 && Math.abs(d.offset - c.offset) <= 2.5 && d.bucket !== bucket);
+    SPEECH.dis.push({ offset: c.offset, tv, bucket });
+    if (c.weight >= 8 || SPEECH.dis.length >= 2) smartLock(c.offset, heard);
   }
 
   /* ---------------------------------------------------------- data fetch */
@@ -386,9 +499,14 @@
     S.lines = lines;
     S.found = true;
     S.lyricDur = best.duration || 0;
+    S.match = L.indexLines(lines);
+    const letters = lines.map((l) => l.text).join(" ").match(/\p{L}/gu) || [];
+    S.english = letters.length > 20 && letters.filter((ch) => /[a-z]/i.test(ch)).length / letters.length >= 0.9;
+    SPEECH.votes = new Map(); SPEECH.dis = []; SPEECH.heard = "";
     const saved = await storeGet("off:" + S.vid);
     if (token !== S.token) return;
     if (typeof saved === "number") { S.offset = saved; S.offsetKind = "saved"; }
+    else if (saved && typeof saved.o === "number") { S.offset = saved.o; S.offsetKind = saved.src === "smart" ? "smart" : "saved"; }
     else {
       const g = L.syncState((video() && video().duration) || dur, S.lyricDur);
       S.offset = g.offset;
@@ -414,6 +532,8 @@
     S.vid = vid;
     S.found = false;
     S.lines = [];
+    S.english = false;
+    stopRec();
     linesEl.textContent = "";
     coverImg.removeAttribute("src");
     bgEl.style.backgroundImage = "";
@@ -526,6 +646,8 @@
     chrome.storage.local.get({ auto: true }, (o) => { S.auto = !!o.auto; syncAutoBtn(); });
   } catch (_) {}
   syncAutoBtn();
+  checkSpeech();
+  setInterval(speechTick, 1000);
   requestAnimationFrame(tick);
   setInterval(() => {
     ensureButton();

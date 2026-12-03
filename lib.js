@@ -123,6 +123,102 @@ const YTLD = (() => {
     return { offset: -(videoDur + 100), kind: "needs" };
   }
 
+
+  /* ---------------- speech-based sync: match what was heard to the lyric lines ---------------- */
+  const STOP = new Set("a an and the to of in on at is are was were be been it its i you he she we they me my your his her him them this that for with as but or so if not no do did oh yeah".split(" "));
+
+  function tokens(s) {
+    return (s || "")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}'\s]+/gu, " ")
+      .split(/\s+/)
+      .map((w) => w.replace(/^'+|'+$/g, ""))
+      .filter(Boolean);
+  }
+
+  function lev1(a, b) {
+    if (Math.abs(a.length - b.length) > 1) return false;
+    let i = 0, j = 0, d = 0;
+    while (i < a.length && j < b.length) {
+      if (a[i] === b[j]) { i++; j++; continue; }
+      if (++d > 1) return false;
+      if (a.length > b.length) i++; else if (a.length < b.length) j++; else { i++; j++; }
+    }
+    return d + (a.length - i) + (b.length - j) <= 1;
+  }
+  const sameWord = (a, b) => a === b || (a.length >= 5 && b.length >= 5 && lev1(a, b));
+
+  function indexLines(lines) {
+    const toks = lines.map((l) => tokens(l.text));
+    const df = new Map();
+    let n = 0;
+    toks.forEach((t) => {
+      if (!t.length) return;
+      n++;
+      new Set(t).forEach((w) => df.set(w, (df.get(w) || 0) + 1));
+    });
+    const weight = (w) => {
+      const idf = Math.log(1 + n / (df.get(w) || 1));
+      return STOP.has(w) ? 0.3 * idf : idf;
+    };
+    return { toks, weight, n };
+  }
+
+  // End time (in lyric time) of the word at index j of line li.
+  function wordEnd(lines, idx, li, j) {
+    const ln = lines[li];
+    const n = idx.toks[li].length || 1;
+    const win = ln.words && ln.words.length ? ln.words[ln.words.length - 1].e - ln.t : 2;
+    return ln.t + ((j + 1) / n) * win;
+  }
+
+  // text: what the recogniser heard; tv: video time when it arrived; lat: how long after
+  // the words were sung it arrived. Returns candidate offsets (lyric time = video time + offset).
+  function matchHeard(text, lines, idx, tv, lat) {
+    const ht = tokens(text);
+    if (ht.length < 2) return { cands: [], key: "" };
+    const found = [];
+    for (let li = 0; li < lines.length; li++) {
+      const lt = idx.toks[li];
+      if (!lt.length) continue;
+      let best = null;
+      for (let a = 0; a < ht.length; a++) {
+        for (let b = 0; b < lt.length; b++) {
+          let k = 0, sc = 0;
+          while (a + k < ht.length && b + k < lt.length && sameWord(ht[a + k], lt[b + k])) { sc += idx.weight(lt[b + k]); k++; }
+          if (k >= 2 && (!best || sc > best.sc)) best = { sc, k, a, jEnd: b + k - 1, hEnd: a + k - 1, li };
+        }
+      }
+      if (best) found.push(best);
+    }
+    if (!found.length) return { cands: [], key: "" };
+    const top = Math.max(...found.map((f) => f.sc));
+    if (top < 2.5) return { cands: [], key: "" };
+    const keep = found.filter((f) => f.sc >= Math.max(2.5, top * 0.85));
+    const key = ht.slice(keep[0].a, keep[0].hEnd + 1).join(" ");
+    const cands = keep.map((f) => {
+      const extra = ht.length - 1 - f.hEnd; // words heard after the matched run
+      const spokenAt = tv - lat - extra * 0.35;
+      return { li: f.li, score: f.sc, weight: f.sc / keep.length, offset: wordEnd(lines, idx, f.li, f.jEnd) - spokenAt };
+    });
+    return { cands, key };
+  }
+
+  // votes: [{offset, weight, key}] -> best cluster within +-2s of some vote
+  function clusterVotes(votes) {
+    let best = null;
+    for (const v of votes) {
+      const members = votes.filter((u) => Math.abs(u.offset - v.offset) <= 2);
+      const weight = members.reduce((a, u) => a + u.weight, 0);
+      if (!best || weight > best.weight) {
+        const keys = new Set(members.map((u) => u.key));
+        const mid = members.reduce((a, u) => a + u.offset * u.weight, 0) / weight;
+        best = { offset: Math.round(mid * 10) / 10, weight, phrases: keys.size };
+      }
+    }
+    return best;
+  }
+
   function hiRes(url) {
     return (url || "").replace(/\/\d+x\d+(bb)?\.(jpg|png)$/i, "/600x600bb.jpg");
   }
@@ -136,7 +232,7 @@ const YTLD = (() => {
     return null;
   }
 
-  return { norm, cleanTitle, cleanChannel, stripFeat, candidates, parseLRC, addWordTiming, pickBest, guessOffset, syncState, hiRes, matchItunes };
+  return { norm, cleanTitle, cleanChannel, stripFeat, candidates, parseLRC, addWordTiming, pickBest, guessOffset, syncState, tokens, indexLines, matchHeard, clusterVotes, hiRes, matchItunes };
 })();
 
 if (typeof module !== "undefined") module.exports = YTLD;

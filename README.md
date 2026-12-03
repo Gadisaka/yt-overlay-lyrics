@@ -27,6 +27,7 @@ Most lyrics extensions target YouTube Music, or just print a highlighted text st
 - **Real album art** from the iTunes Search API, falling back to the video thumbnail.
 - **Adaptive colors**: background and glow follow the cover.
 - **Click a line to seek.**
+- **Smart sync (English)**: Chrome's built-in on-device speech recognition listens to the video, matches what it hears to the lyric lines, and locks the sync by itself. It keeps checking, so films with edits stay in sync. Nothing leaves your computer.
 - **Singing starts now button** (or press `S`): for videos with a long intro or film, play to where the vocals begin and press it. Lyrics are held back until you do.
 - **Smart sync for music videos**: when the video is longer than the audio track (intros, skits), lyrics are auto-aligned. Right-click the line being sung to fix it exactly, and the fix is remembered for that video.
 - **Timing offset** in half-second steps (5 s with Shift).
@@ -99,6 +100,7 @@ test/           Unit tests for lib.js
 
 ## Limitations
 
+- Smart sync needs Chrome 139+ with on-device speech recognition and works for English lyrics only (a one-time speech pack download). Sung vocals over loud music are recognised less reliably than speech, so it can take a while to lock.
 - Lyrics depend on LRCLIB coverage. Less common songs may not be available.
 - Word-level timing is estimated, not exact.
 - Music videos with intros are auto-aligned by an estimate (video length minus track length). If the video also has a long outro the estimate can be off; right-click the line being sung to correct it.
