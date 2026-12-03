@@ -7,6 +7,12 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      CWS_EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
+      CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
+      CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+      CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+      CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -23,7 +29,7 @@ jobs:
       - name: Package extension
         run: |
           mkdir -p dist
-          zip -r "dist/yt-overlay-lyrics-${GITHUB_REF_NAME}.zip" manifest.json background.js lib.js content.js LICENSE README.md
+          zip -r "dist/yt-overlay-lyrics-${GITHUB_REF_NAME}.zip" manifest.json background.js lib.js content.js icons LICENSE README.md
       - name: Release notes from CHANGELOG
         run: node scripts/release-notes.js "${GITHUB_REF_NAME#v}" > notes.md
       - name: Publish GitHub release
@@ -31,3 +37,18 @@ jobs:
         with:
           body_path: notes.md
           files: dist/*.zip
+      # Runs only after the five CWS_* secrets exist (see docs/CHROME_WEB_STORE.md).
+      - name: Upload and publish to Chrome Web Store
+        if: env.CWS_EXTENSION_ID != ''
+        run: |
+          set -euo pipefail
+          TOKEN=$(curl -sS https://oauth2.googleapis.com/token \
+            -d client_id="$CWS_CLIENT_ID" -d client_secret="$CWS_CLIENT_SECRET" \
+            -d refresh_token="$CWS_REFRESH_TOKEN" -d grant_type=refresh_token | jq -r .access_token)
+          HOST="https://chromewebstore.googleapis.com"
+          ITEM="publishers/$CWS_PUBLISHER_ID/items/$CWS_EXTENSION_ID"
+          UP=$(curl -sS -H "Authorization: Bearer $TOKEN" -X POST \
+            -T "dist/yt-overlay-lyrics-${GITHUB_REF_NAME}.zip" "$HOST/upload/v2/$ITEM:upload")
+          echo "$UP"
+          echo "$UP" | jq -e '((.uploadState // "") | IN("FAILED","NOT_FOUND")) | not' >/dev/null
+          curl -sS -H "Authorization: Bearer $TOKEN" -X POST "$HOST/v2/$ITEM:publish"
