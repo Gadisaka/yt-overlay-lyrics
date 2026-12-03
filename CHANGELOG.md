@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.2.0 - 2026-12-03
+- feat: automatic smart sync using on-device speech recognition
+
 ## 0.1.4 - 2026-12-03
 - feat: handle long intros and films, add singing-starts-now sync
 
