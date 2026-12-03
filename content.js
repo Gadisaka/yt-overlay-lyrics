@@ -15,7 +15,7 @@
 
   const S = {
     vid: null, token: 0, open: false, auto: true, pulse: false,
-    lines: [], synced: true, plain: [], idx: -2, offset: 0,
+    lines: [], synced: true, plain: [], idx: -2, offset: 0, offsetKind: "none", lyricDur: 0,
     meta: { title: "", artist: "" }, found: false, color: "29,185,84",
     ac: null, an: null, buf: null, bass: 0, lastP: new WeakMap()
   };
@@ -45,6 +45,8 @@
   .ctrl button{border:0;background:#fff;color:#000;width:36px;height:36px;border-radius:50%;cursor:pointer;font-size:14px;flex:none}
   .bar{flex:1;height:5px;border-radius:3px;background:rgba(255,255,255,.22);cursor:pointer;position:relative}
   .bar i{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:#fff;width:0}
+  .sync{font-size:12px;line-height:1.45;opacity:.72;text-align:center;width:min(100%,320px)}
+  .sync button{border:0;background:none;color:#fff;text-decoration:underline;cursor:pointer;font-size:12px;padding:0 0 0 4px}
   .tools{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;width:min(100%,320px)}
   .tools button{border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.08);color:#fff;border-radius:999px;font-size:12px;padding:5px 11px;cursor:pointer}
   .tools button.on{background:#fff;color:#000}
@@ -86,6 +88,7 @@
           <div class="cover"><img alt=""></div>
           <div class="meta"><h2></h2><p></p></div>
           <div class="ctrl"><button class="pp">\u275A\u275A</button><span class="tc">0:00</span><div class="bar"><i></i></div><span class="td">0:00</span></div>
+          <div class="sync"></div>
           <div class="tools">
             <button class="auto" title="Open automatically when lyrics are found">Auto-open</button>
             <button class="pulse" title="Cover reacts to the music (beta)">Pulse</button>
@@ -101,7 +104,7 @@
   const root = $(".root"), bgEl = $(".bg"), coverImg = $(".cover img"), h2 = $(".meta h2"), pArtist = $(".meta p");
   const right = $(".right"), linesEl = $(".lines"), status = $(".status");
   const ppBtn = $(".pp"), tc = $(".tc"), td = $(".td"), bar = $(".bar"), barFill = $(".bar i");
-  const autoBtn = $(".auto"), pulseBtn = $(".pulse"), offBtn = [$(".offm"), $(".offp")];
+  const syncEl = $(".sync"), autoBtn = $(".auto"), pulseBtn = $(".pulse"), offBtn = [$(".offm"), $(".offp")];
   document.documentElement.appendChild(host);
 
   document.addEventListener("fullscreenchange", () => (document.fullscreenElement || document.documentElement).appendChild(host));
@@ -139,6 +142,41 @@
       im.onerror = () => res(null);
       im.src = dataUrl;
     });
+  }
+
+  /* ------------------------------------------------------- timing / sync */
+  const fmtOff = (o) => (o > 0 ? "+" : o < 0 ? "\u2212" : "") + Math.abs(o).toFixed(1) + "s";
+  const offKey = () => "off:" + S.vid;
+  function storeGet(key) {
+    return new Promise((res) => {
+      try { chrome.storage.local.get({ [key]: null }, (o) => res(o[key])); } catch (_) { res(null); }
+    });
+  }
+  function updateSyncInfo() {
+    const vd = (video() && video().duration) || 0;
+    const extra = Math.round(vd - S.lyricDur);
+    let html;
+    if (S.offsetKind === "saved") html = `Sync ${fmtOff(S.offset)} saved for this video. <button class="rs">Reset</button>`;
+    else if (S.offsetKind === "auto") html = `Auto-aligned ${fmtOff(S.offset)} (video is ~${extra}s longer than the track). Right-click the line being sung to fix.`;
+    else html = "Out of sync? Right-click the line being sung, or use \u2212 / + (Shift for 5s).";
+    syncEl.innerHTML = S.found ? html : "";
+    const rs = syncEl.querySelector(".rs");
+    if (rs) rs.addEventListener("click", resetSync);
+  }
+  function setOffset(o) {
+    S.offset = Math.round(o * 10) / 10;
+    S.offsetKind = "saved";
+    S.idx = -2;
+    try { chrome.storage.local.set({ [offKey()]: S.offset }); } catch (_) {}
+    updateSyncInfo();
+  }
+  function resetSync() {
+    try { chrome.storage.local.remove(offKey()); } catch (_) {}
+    const vd = (video() && video().duration) || 0;
+    S.offset = L.guessOffset(vd, S.lyricDur);
+    S.offsetKind = S.offset ? "auto" : "none";
+    S.idx = -2;
+    updateSyncInfo();
   }
 
   /* ---------------------------------------------------------- data fetch */
@@ -234,7 +272,15 @@
       } else {
         el.textContent = ln.text;
       }
-      if (S.synced) el.addEventListener("click", () => { const v = video(); if (v) v.currentTime = Math.max(0, ln.t - S.offset); });
+      if (S.synced) {
+        el.addEventListener("click", () => { const v = video(); if (v) v.currentTime = Math.max(0, ln.t - S.offset); });
+        if (ln.text) el.addEventListener("contextmenu", (e) => {
+          e.preventDefault();
+          const v = video();
+          if (!v) return;
+          setOffset(Math.round((ln.t - v.currentTime) * 10) / 10); // this line is being sung right now
+        });
+      }
       ln.el = el;
       linesEl.appendChild(el);
     });
@@ -324,7 +370,15 @@
     S.synced = true;
     S.lines = lines;
     S.found = true;
-    S.offset = 0;
+    S.lyricDur = best.duration || 0;
+    const saved = await storeGet("off:" + S.vid);
+    if (token !== S.token) return;
+    if (typeof saved === "number") { S.offset = saved; S.offsetKind = "saved"; }
+    else {
+      S.offset = manual ? 0 : L.guessOffset(dur, S.lyricDur);
+      S.offsetKind = S.offset ? "auto" : "none";
+    }
+    updateSyncInfo();
     applyMeta({ track: best.trackName || cand.track, artist: best.artistName || cand.artist });
     buildLines();
     hideStatus();
@@ -392,12 +446,9 @@
     const r = bar.getBoundingClientRect();
     v.currentTime = ((e.clientX - r.left) / r.width) * v.duration;
   });
-  const nudge = (d) => {
-    S.offset = Math.round((S.offset + d) * 10) / 10;
-    offBtn[0].textContent = S.offset < 0 || S.offset > 0 ? `${S.offset > 0 ? "+" : ""}${S.offset}s` : "\u22120.5s";
-  };
-  offBtn[0].addEventListener("click", () => nudge(-0.5));
-  offBtn[1].addEventListener("click", () => nudge(0.5));
+  const nudge = (d) => setOffset(S.offset + d);
+  offBtn[0].addEventListener("click", (e) => nudge(e.shiftKey ? -5 : -0.5));
+  offBtn[1].addEventListener("click", (e) => nudge(e.shiftKey ? 5 : 0.5));
   function syncAutoBtn() { autoBtn.classList.toggle("on", S.auto); pulseBtn.classList.toggle("on", S.pulse); }
   autoBtn.addEventListener("click", () => { S.auto = !S.auto; try { chrome.storage.local.set({ auto: S.auto }); } catch (_) {} syncAutoBtn(); });
   pulseBtn.addEventListener("click", () => {
@@ -429,6 +480,8 @@
     if (e.key === "Escape") closeOverlay();
     else if (e.key === "[") nudge(-0.5);
     else if (e.key === "]") nudge(0.5);
+    else if (e.key === "{") nudge(-5);
+    else if (e.key === "}") nudge(5);
   }, true);
 
   /* ------------------------------------------------- toggle button in player */

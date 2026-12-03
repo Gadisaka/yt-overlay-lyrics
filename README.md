@@ -27,7 +27,8 @@ Most lyrics extensions target YouTube Music, or just print a highlighted text st
 - **Real album art** from the iTunes Search API, falling back to the video thumbnail.
 - **Adaptive colors**: background and glow follow the cover.
 - **Click a line to seek.**
-- **Timing offset** in half-second steps for songs with long intros.
+- **Smart sync for music videos**: when the video is longer than the audio track (intros, skits), lyrics are auto-aligned. Right-click the line being sung to fix it exactly, and the fix is remembered for that video.
+- **Timing offset** in half-second steps (5 s with Shift).
 - **Manual search** when the automatic match fails.
 - **Mini controls**: play/pause and seek bar inside the overlay.
 - **Pulse (beta)**: the cover reacts to the bass.
@@ -57,7 +58,8 @@ The overlay opens automatically when synced lyrics are found. You can also open 
 | Toggle overlay | Music-note button in the player controls, or `Alt+L` |
 | Close | `Esc`, `Alt+L`, or the ✕ button |
 | Seek | Click a lyric line, or the seek bar |
-| Lyrics earlier / later | `[` / `]` (±0.5 s) |
+| Fix sync | Right-click the lyric line being sung right now (saved per video) |
+| Lyrics earlier / later | `[` / `]` (±0.5 s), `{` / `}` (±5 s) |
 | Stop auto-opening | Turn off **Auto-open** in the left panel |
 | Wrong or missing lyrics | Use the search box, e.g. `Artist - Song title` |
 
@@ -98,7 +100,7 @@ test/           Unit tests for lib.js
 
 - Lyrics depend on LRCLIB coverage. Less common songs may not be available.
 - Word-level timing is estimated, not exact.
-- Videos with long intros may need a manual offset.
+- Music videos with intros are auto-aligned by an estimate (video length minus track length). If the video also has a long outro the estimate can be off; right-click the line being sung to correct it.
 - Pulse (beta) routes the video's audio through the Web Audio API. If audio misbehaves, turn it off and reload the tab.
 - The overlay covers the page. The video keeps playing underneath.
 

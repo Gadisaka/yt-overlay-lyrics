@@ -19,7 +19,16 @@ assert.strictEqual(lines[1].text, "");
 
 // best match by duration
 assert.strictEqual(L.pickBest([{ syncedLyrics: "x", duration: 200 }, { syncedLyrics: "y", duration: 231 }], 230).duration, 231);
-assert.strictEqual(L.pickBest([{ syncedLyrics: "x", duration: 100 }], 230), null);
+assert.strictEqual(L.pickBest([{ syncedLyrics: "x", duration: 50 }], 230), null);
+// music video 60s longer than the audio track is still accepted; a much shorter video is not
+assert.strictEqual(L.pickBest([{ syncedLyrics: "x", duration: 200 }], 260).duration, 200);
+assert.strictEqual(L.pickBest([{ syncedLyrics: "x", duration: 300 }], 200), null);
+
+// auto-alignment: extra video time is assumed to be an intro
+assert.strictEqual(L.guessOffset(230, 200), -30);
+assert.strictEqual(L.guessOffset(201, 200), 0);     // basically the same length
+assert.strictEqual(L.guessOffset(500, 200), 0);     // too different to guess
+assert.strictEqual(L.guessOffset(212.3, 200), -12.5);
 
 // iTunes helpers
 assert.ok(L.hiRes("https://a.mzstatic.com/x/100x100bb.jpg").endsWith("600x600bb.jpg"));

@@ -90,14 +90,25 @@ const YTLD = (() => {
     return lines;
   }
 
+  // Music videos are usually longer than the audio track (intros, skits), so accept
+  // lyrics when the video is up to 150s longer, but only 25s shorter, than the track.
   function pickBest(results, dur) {
     const ok = (results || []).filter((r) => r && r.syncedLyrics && !r.instrumental);
     if (!ok.length) return null;
+    if (!dur) return ok[0];
     const scored = ok
-      .map((r) => ({ r, diff: dur ? Math.abs((r.duration || 0) - dur) : 0 }))
-      .sort((a, b) => a.diff - b.diff);
-    if (dur && scored[0].diff > 25) return null;
-    return scored[0].r;
+      .map((r) => ({ r, d: dur - (r.duration || 0) }))
+      .filter((x) => x.d >= -25 && x.d <= 150)
+      .sort((a, b) => Math.abs(a.d) - Math.abs(b.d));
+    return scored.length ? scored[0].r : null;
+  }
+
+  // Lyrics time = video time + offset. If the video is longer than the audio track,
+  // assume the extra time is an intro and start lyrics later (negative offset).
+  function guessOffset(videoDur, lyricDur) {
+    const d = (videoDur || 0) - (lyricDur || 0);
+    if (!lyricDur || d <= 4 || d > 150) return 0;
+    return -Math.round(d * 2) / 2;
   }
 
   function hiRes(url) {
@@ -113,7 +124,7 @@ const YTLD = (() => {
     return null;
   }
 
-  return { norm, cleanTitle, cleanChannel, stripFeat, candidates, parseLRC, addWordTiming, pickBest, hiRes, matchItunes };
+  return { norm, cleanTitle, cleanChannel, stripFeat, candidates, parseLRC, addWordTiming, pickBest, guessOffset, hiRes, matchItunes };
 })();
 
 if (typeof module !== "undefined") module.exports = YTLD;
