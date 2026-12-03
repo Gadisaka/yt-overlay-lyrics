@@ -27,6 +27,7 @@ Most lyrics extensions target YouTube Music, or just print a highlighted text st
 - **Real album art** from the iTunes Search API, falling back to the video thumbnail.
 - **Adaptive colors**: background and glow follow the cover.
 - **Click a line to seek.**
+- **Singing starts now button** (or press `S`): for videos with a long intro or film, play to where the vocals begin and press it. Lyrics are held back until you do.
 - **Smart sync for music videos**: when the video is longer than the audio track (intros, skits), lyrics are auto-aligned. Right-click the line being sung to fix it exactly, and the fix is remembered for that video.
 - **Timing offset** in half-second steps (5 s with Shift).
 - **Manual search** when the automatic match fails.

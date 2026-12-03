@@ -90,15 +90,16 @@ const YTLD = (() => {
     return lines;
   }
 
-  // Music videos are usually longer than the audio track (intros, skits), so accept
-  // lyrics when the video is up to 150s longer, but only 25s shorter, than the track.
+  // Music videos are usually longer than the audio track (intros, skits, short films), so accept
+  // lyrics when the video is up to 15 minutes longer, but only 25s shorter, than the track.
+  // The closest duration wins, so the right version is still preferred.
   function pickBest(results, dur) {
     const ok = (results || []).filter((r) => r && r.syncedLyrics && !r.instrumental);
     if (!ok.length) return null;
     if (!dur) return ok[0];
     const scored = ok
       .map((r) => ({ r, d: dur - (r.duration || 0) }))
-      .filter((x) => x.d >= -25 && x.d <= 150)
+      .filter((x) => x.d >= -25 && x.d <= 900)
       .sort((a, b) => Math.abs(a.d) - Math.abs(b.d));
     return scored.length ? scored[0].r : null;
   }
@@ -109,6 +110,17 @@ const YTLD = (() => {
     const d = (videoDur || 0) - (lyricDur || 0);
     if (!lyricDur || d <= 4 || d > 150) return 0;
     return -Math.round(d * 2) / 2;
+  }
+
+  // Decide how to align lyrics to the video:
+  //  none  - same length, no shift
+  //  auto  - up to 150s longer: assume an intro and shift (estimate)
+  //  needs - much longer: we cannot know where singing starts, hold lyrics until the user syncs
+  function syncState(videoDur, lyricDur) {
+    const d = (videoDur || 0) - (lyricDur || 0);
+    if (!videoDur || !lyricDur || d <= 4) return { offset: 0, kind: "none" };
+    if (d <= 150) return { offset: -Math.round(d * 2) / 2, kind: "auto" };
+    return { offset: -(videoDur + 100), kind: "needs" };
   }
 
   function hiRes(url) {
@@ -124,7 +136,7 @@ const YTLD = (() => {
     return null;
   }
 
-  return { norm, cleanTitle, cleanChannel, stripFeat, candidates, parseLRC, addWordTiming, pickBest, guessOffset, hiRes, matchItunes };
+  return { norm, cleanTitle, cleanChannel, stripFeat, candidates, parseLRC, addWordTiming, pickBest, guessOffset, syncState, hiRes, matchItunes };
 })();
 
 if (typeof module !== "undefined") module.exports = YTLD;

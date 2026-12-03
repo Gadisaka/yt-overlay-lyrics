@@ -19,7 +19,7 @@ assert.strictEqual(lines[1].text, "");
 
 // best match by duration
 assert.strictEqual(L.pickBest([{ syncedLyrics: "x", duration: 200 }, { syncedLyrics: "y", duration: 231 }], 230).duration, 231);
-assert.strictEqual(L.pickBest([{ syncedLyrics: "x", duration: 50 }], 230), null);
+assert.strictEqual(L.pickBest([{ syncedLyrics: "x", duration: 50 }], 1000), null);
 // music video 60s longer than the audio track is still accepted; a much shorter video is not
 assert.strictEqual(L.pickBest([{ syncedLyrics: "x", duration: 200 }], 260).duration, 200);
 assert.strictEqual(L.pickBest([{ syncedLyrics: "x", duration: 300 }], 200), null);
@@ -29,6 +29,14 @@ assert.strictEqual(L.guessOffset(230, 200), -30);
 assert.strictEqual(L.guessOffset(201, 200), 0);     // basically the same length
 assert.strictEqual(L.guessOffset(500, 200), 0);     // too different to guess
 assert.strictEqual(L.guessOffset(212.3, 200), -12.5);
+
+// a ~5 minute longer video (e.g. a short film) is still matched, but sync is left for the user
+assert.strictEqual(L.pickBest([{ syncedLyrics: "x", duration: 258 }, { syncedLyrics: "y", duration: 260 }], 556).duration, 260);
+assert.strictEqual(L.pickBest([{ syncedLyrics: "x", duration: 258 }], 1500), null);
+assert.deepStrictEqual(L.syncState(230, 200), { offset: -30, kind: "auto" });
+assert.deepStrictEqual(L.syncState(200, 200), { offset: 0, kind: "none" });
+assert.strictEqual(L.syncState(556, 258).kind, "needs");
+assert.ok(L.syncState(556, 258).offset < -556);
 
 // iTunes helpers
 assert.ok(L.hiRes("https://a.mzstatic.com/x/100x100bb.jpg").endsWith("600x600bb.jpg"));

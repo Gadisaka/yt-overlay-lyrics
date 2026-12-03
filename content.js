@@ -47,6 +47,8 @@
   .bar i{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:#fff;width:0}
   .sync{font-size:12px;line-height:1.45;opacity:.72;text-align:center;width:min(100%,320px)}
   .sync button{border:0;background:none;color:#fff;text-decoration:underline;cursor:pointer;font-size:12px;padding:0 0 0 4px}
+  .sync .sn{border:1px solid rgba(255,255,255,.4);border-radius:999px;padding:5px 12px;margin-top:8px;display:inline-block;background:rgba(255,255,255,.12);text-decoration:none;font-weight:600}
+  .sync .sn:hover{background:rgba(255,255,255,.28)}
   .tools{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;width:min(100%,320px)}
   .tools button{border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.08);color:#fff;border-radius:999px;font-size:12px;padding:5px 11px;cursor:pointer}
   .tools button.on{background:#fff;color:#000}
@@ -154,14 +156,26 @@
   }
   function updateSyncInfo() {
     const vd = (video() && video().duration) || 0;
-    const extra = Math.round(vd - S.lyricDur);
+    const extra = vd - S.lyricDur;
+    const btn = ' <br><button class="sn" title="Press when the vocals begin (S)">Singing starts now</button>';
     let html;
-    if (S.offsetKind === "saved") html = `Sync ${fmtOff(S.offset)} saved for this video. <button class="rs">Reset</button>`;
-    else if (S.offsetKind === "auto") html = `Auto-aligned ${fmtOff(S.offset)} (video is ~${extra}s longer than the track). Right-click the line being sung to fix.`;
-    else html = "Out of sync? Right-click the line being sung, or use \u2212 / + (Shift for 5s).";
+    if (S.offsetKind === "needs") {
+      const m = Math.floor(extra / 60), sec = Math.round(extra % 60);
+      html = `This video is ${m}:${String(sec).padStart(2, "0")} longer than the song (long intro or film?). Play to where the singing starts, then press:` + btn;
+    } else if (S.offsetKind === "saved") html = `Sync ${fmtOff(S.offset)} saved for this video. <button class="rs">Reset</button>` + btn;
+    else if (S.offsetKind === "auto") html = `Auto-aligned ${fmtOff(S.offset)} (video is ~${Math.round(extra)}s longer than the track). Not right?` + btn;
+    else html = "Out of sync? Press the button when the singing starts, or right-click the line being sung." + btn;
     syncEl.innerHTML = S.found ? html : "";
     const rs = syncEl.querySelector(".rs");
     if (rs) rs.addEventListener("click", resetSync);
+    const sn = syncEl.querySelector(".sn");
+    if (sn) sn.addEventListener("click", singingNow);
+  }
+  function singingNow() {
+    const v = video();
+    const first = S.lines.find((l) => l.text);
+    if (!v || !first) return;
+    setOffset(first.t - v.currentTime); // the first lyric line is being sung right now
   }
   function setOffset(o) {
     S.offset = Math.round(o * 10) / 10;
@@ -173,8 +187,9 @@
   function resetSync() {
     try { chrome.storage.local.remove(offKey()); } catch (_) {}
     const vd = (video() && video().duration) || 0;
-    S.offset = L.guessOffset(vd, S.lyricDur);
-    S.offsetKind = S.offset ? "auto" : "none";
+    const g = L.syncState(vd, S.lyricDur);
+    S.offset = g.offset;
+    S.offsetKind = g.kind;
     S.idx = -2;
     updateSyncInfo();
   }
@@ -273,7 +288,7 @@
         el.textContent = ln.text;
       }
       if (S.synced) {
-        el.addEventListener("click", () => { const v = video(); if (v) v.currentTime = Math.max(0, ln.t - S.offset); });
+        el.addEventListener("click", () => { const v = video(); if (v && S.offsetKind !== "needs") v.currentTime = Math.max(0, ln.t - S.offset); });
         if (ln.text) el.addEventListener("contextmenu", (e) => {
           e.preventDefault();
           const v = video();
@@ -375,8 +390,9 @@
     if (token !== S.token) return;
     if (typeof saved === "number") { S.offset = saved; S.offsetKind = "saved"; }
     else {
-      S.offset = manual ? 0 : L.guessOffset(dur, S.lyricDur);
-      S.offsetKind = S.offset ? "auto" : "none";
+      const g = L.syncState((video() && video().duration) || dur, S.lyricDur);
+      S.offset = g.offset;
+      S.offsetKind = g.kind;
     }
     updateSyncInfo();
     applyMeta({ track: best.trackName || cand.track, artist: best.artistName || cand.artist });
@@ -480,6 +496,7 @@
     if (e.key === "Escape") closeOverlay();
     else if (e.key === "[") nudge(-0.5);
     else if (e.key === "]") nudge(0.5);
+    else if (e.key === "s" || e.key === "S") singingNow();
     else if (e.key === "{") nudge(-5);
     else if (e.key === "}") nudge(5);
   }, true);
