@@ -121,6 +121,16 @@ npm run package   # build yt-overlay-lyrics.zip
 
 No dependencies and no bundler. Edit, reload the extension, refresh YouTube. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
+### Releasing
+
+Releases are automated with GitHub Actions. From a clean `main`:
+
+```bash
+npm run release -- patch    # or minor / major
+```
+
+This bumps the version in `manifest.json` and `package.json`, writes the CHANGELOG entry from your commit messages, commits, tags `vX.Y.Z` and pushes. The tag triggers the **Release** workflow, which runs lint and tests, builds `yt-overlay-lyrics-vX.Y.Z.zip` and publishes a GitHub release with notes. Pushes and pull requests to `main` run the **CI** workflow. Use `--no-push` to prepare a release locally first.
+
 ## Acknowledgements
 
 - [LRCLIB](https://lrclib.net) for the open synced-lyrics database.

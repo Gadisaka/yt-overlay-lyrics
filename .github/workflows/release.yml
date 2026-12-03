@@ -1,0 +1,33 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm run lint
+      - run: npm test
+      - name: Tag must match manifest version
+        run: |
+          V=$(node -p "require('./manifest.json').version")
+          if [ "v$V" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match manifest version v$V"; exit 1
+          fi
+      - name: Package extension
+        run: |
+          mkdir -p dist
+          zip -r "dist/yt-overlay-lyrics-${GITHUB_REF_NAME}.zip" manifest.json background.js lib.js content.js LICENSE README.md
+      - name: Release notes from CHANGELOG
+        run: node scripts/release-notes.js "${GITHUB_REF_NAME#v}" > notes.md
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          body_path: notes.md
+          files: dist/*.zip
