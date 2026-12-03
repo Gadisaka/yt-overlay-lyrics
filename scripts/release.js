@@ -16,12 +16,19 @@ const readJson = (f) => JSON.parse(fs.readFileSync(f, "utf8"));
 const writeJson = (f, o) => fs.writeFileSync(f, JSON.stringify(o, null, 2) + "\n");
 
 const manifest = readJson("manifest.json");
-let [a, b, c] = manifest.version.split(".").map(Number);
+const parse = (v) => v.replace(/^v/, "").split(".").map(Number);
+const cmp = (x, y) => { for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; };
+const tags = run('git tag --list "v[0-9]*.[0-9]*.[0-9]*"').split("\n").filter(Boolean).sort((p, q) => cmp(parse(p), parse(q)));
+const last = tags.length ? tags[tags.length - 1] : "";
+
+// Bump from whichever is higher: the manifest version or the newest tag.
+let cur = parse(manifest.version);
+if (last && cmp(parse(last), cur) > 0) cur = parse(last);
+let [a, b, c] = cur;
 if (kind === "major") { a++; b = 0; c = 0; } else if (kind === "minor") { b++; c = 0; } else c++;
 const next = `${a}.${b}.${c}`;
+if (tags.includes(`v${next}`)) die(`Tag v${next} already exists.`);
 
-let last = "";
-try { last = run("git describe --tags --abbrev=0"); } catch (_) {}
 const commits = run(`git log ${last ? last + "..HEAD" : ""} --pretty=format:%s`)
   .split("\n")
   .filter((s) => s && !s.startsWith("chore(release)"));
