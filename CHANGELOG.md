@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.4 - 2026-12-03
+- feat: handle long intros and films, add singing-starts-now sync
+
 ## 0.1.3 - 2026-12-03
 - feat: auto-align lyrics for music videos, right-click sync, saved offsets
 
