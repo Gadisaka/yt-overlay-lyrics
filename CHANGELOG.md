@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2 - 2026-12-03
+- fix: release script skips existing tags
+- feat: Chrome Web Store assets and automated publishing
+
 ## 0.1.1 - 2026-12-03
 - ci: add CI and automated release workflows
 
