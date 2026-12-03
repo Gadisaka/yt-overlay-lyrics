@@ -1,6 +1,6 @@
 {
   "name": "yt-overlay-lyrics",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Chrome extension: cover art and animated synced lyrics overlay for YouTube.",
   "license": "MIT",

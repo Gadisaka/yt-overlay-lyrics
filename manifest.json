@@ -1,20 +1,29 @@
 {
   "manifest_version": 3,
   "name": "YT Overlay Lyrics",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Cover art on the left, animated synced lyrics on the right, for music on youtube.com.",
-  "permissions": ["storage"],
+  "permissions": [
+    "storage"
+  ],
   "host_permissions": [
     "https://lrclib.net/*",
     "https://itunes.apple.com/*",
     "https://*.mzstatic.com/*",
     "https://i.ytimg.com/*"
   ],
-  "background": { "service_worker": "background.js" },
+  "background": {
+    "service_worker": "background.js"
+  },
   "content_scripts": [
     {
-      "matches": ["https://www.youtube.com/*"],
-      "js": ["lib.js", "content.js"],
+      "matches": [
+        "https://www.youtube.com/*"
+      ],
+      "js": [
+        "lib.js",
+        "content.js"
+      ],
       "run_at": "document_idle"
     }
   ]

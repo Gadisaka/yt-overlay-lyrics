@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.1 - 2026-12-03
+- ci: add CI and automated release workflows
+
 ## 0.1.0 - 2026-12-03
 - Initial release.
 - Full-screen overlay on youtube.com/watch: square cover on the left, animated synced lyrics on the right.
